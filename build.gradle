@@ -1,9 +1,14 @@
 plugins {
     id 'com.gradle.plugin-publish' version '2.2.1'
+    id 'com.github.spotbugs' version '6.4.4'
 }
 
 group = 'io.github.juribocca.securecredentials'
 version = '0.0.1'
+
+repositories {
+    mavenCentral()
+}
 
 java {
     withSourcesJar()

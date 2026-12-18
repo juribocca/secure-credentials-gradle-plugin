@@ -1,0 +1,67 @@
+name: Plugin CI
+
+on:
+  pull_request:
+    branches: [main, develop, 'release/**', 'hotfix/**']
+  push:
+    branches: [main, develop, 'feature/**', 'bugfix/**', 'release/**', 'hotfix/**', 'ci/**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build, analyze and test the Gradle plugin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Build, analyze and stage the plugin
+        run: ./gradlew build publishAllPublicationsToReleaseStagingRepository
+      - name: Test resolution from a consumer project
+        run: bash scripts/verify-staged-plugin.sh
+
+  publish:
+    name: Submit the validated version to the Plugin Portal
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: gradle-plugin-portal
+    concurrency:
+      group: plugin-release-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the release tag
+        shell: bash
+        run: |
+          version=$(awk -F"'" '$1 == "version = " {print $2}' build.gradle)
+          [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ $GITHUB_REF_NAME == "v$version" ]]
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Publish the Gradle plugin
+        shell: bash
+        env:
+          GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
+          GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
+        run: |
+          : "${GRADLE_PUBLISH_KEY:?Configure GRADLE_PUBLISH_KEY for the release environment}"
+          : "${GRADLE_PUBLISH_SECRET:?Configure GRADLE_PUBLISH_SECRET for the release environment}"
+          ./gradlew publishPlugins --validate-only
+          ./gradlew publishPlugins
