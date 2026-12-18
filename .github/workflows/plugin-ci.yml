@@ -26,9 +26,18 @@ jobs:
           java-version: '17'
           cache: gradle
       - name: Build, analyze and stage the plugin
-        run: ./gradlew build publishAllPublicationsToReleaseStagingRepository
-      - name: Test resolution from a consumer project
-        run: bash scripts/verify-staged-plugin.sh
+        run: ./gradlew build publishAllPublicationsToReleaseStagingRepository prepareCoverageAgent
+      - name: Run the instrumented consumer build
+        run: bash scripts/verify-staged-plugin.sh --coverage
+      - name: Enforce integration coverage minimums
+        run: ./gradlew integrationCoverageVerification
+      - name: Upload the coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: plugin-coverage
+          path: build/reports/jacoco/integrationCoverageReport/
+          if-no-files-found: ignore
 
   publish:
     name: Submit the validated version to the Plugin Portal

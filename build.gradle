@@ -1,5 +1,9 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
 plugins {
     id 'com.gradle.plugin-publish' version '2.2.1'
+    id 'jacoco'
     id 'com.github.spotbugs' version '6.4.4'
 }
 
@@ -9,6 +13,81 @@ version = '0.0.1'
 repositories {
     mavenCentral()
 }
+
+jacoco {
+    toolVersion = '0.8.16'
+}
+
+tasks.register('prepareCoverageAgent', Copy) {
+    from({ configurations.jacocoAgent.collect { zipTree(it) } }) {
+        include 'jacocoagent.jar'
+    }
+    into layout.buildDirectory.dir('jacoco/agent')
+}
+
+def coverageData = fileTree(layout.buildDirectory.dir('jacoco/integration')) {
+    include '*.exec'
+}
+
+def coverageClassesDir = layout.buildDirectory.dir('jacoco/classes')
+def dumpDir = layout.buildDirectory.dir('jacoco/class-dump')
+def dumpedClasses = fileTree(dumpDir) { include '**/*.class' }
+def coverageClasses = tasks.register('integrationCoverageClasses', Sync) {
+    dependsOn tasks.named('classes')
+    from sourceSets.main.output.classesDirs
+    into coverageClassesDir
+    inputs.files(dumpedClasses)
+    doLast {
+        // Replace only plugin classes so transformed bytecode matches the execution data.
+        def dumps = dumpDir.get().asFile
+        dumpedClasses.each { dumped ->
+            def filename = dumps.toPath().relativize(dumped.toPath()).toString()
+            def original = new File(destinationDir, filename.replaceFirst(/[.][0-9a-f]{16}[.]class$/, '.class'))
+            if (original.isFile()) {
+                Files.copy(dumped.toPath(), original.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+    }
+}
+
+tasks.register('requireCoverageData') {
+    doLast {
+        if (coverageData.files.empty || coverageData.files.any { it.length() == 0 }) {
+            throw new GradleException('Integration coverage data is missing or incomplete. Run the instrumented tests first.')
+        }
+    }
+}
+
+tasks.register('integrationCoverageReport', JacocoReport) {
+    dependsOn tasks.named('requireCoverageData')
+    executionData.from(coverageData)
+    sourceSets sourceSets.main
+    classDirectories.setFrom(coverageClasses)
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
+tasks.register('integrationCoverageVerification', JacocoCoverageVerification) {
+    dependsOn tasks.named('integrationCoverageReport')
+    executionData.from(coverageData)
+    sourceSets sourceSets.main
+    classDirectories.setFrom(coverageClasses)
+    violationRules {
+        rule {
+            limit {
+                counter = 'LINE'
+                minimum = 0.80
+            }
+            limit {
+                counter = 'BRANCH'
+                minimum = 0.49
+            }
+        }
+    }
+}
+
 
 java {
     withSourcesJar()

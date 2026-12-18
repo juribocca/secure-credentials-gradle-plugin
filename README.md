@@ -18,4 +18,14 @@ Use the `SecureCredentials` build service inside task actions. The `RunWithCrede
 
 Run `./gradlew build` from this repository with JDK 17 or later. On Windows, run `gradlew.bat build`.
 
+To verify the staged plugin from a disposable consumer project and reproduce the CI coverage gate, use Bash, Python 3 and OpenSSL.
+
+```sh
+./gradlew build publishAllPublicationsToReleaseStagingRepository prepareCoverageAgent
+bash scripts/verify-staged-plugin.sh --coverage
+./gradlew integrationCoverageVerification
+```
+
+The tests exercise HTTPS reads and errors, identity lookup, delivery to child processes and resource embedding. The gate requires at least 80% line coverage and 49% branch coverage. Find the HTML and XML report under `build/reports/jacoco/integrationCoverageReport/`.
+
 This source repository is a read-only snapshot of the release. The plugin is licensed under [Apache-2.0](LICENSE).
