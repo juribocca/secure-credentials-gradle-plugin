@@ -1,0 +1,53 @@
+plugins {
+    id 'com.gradle.plugin-publish' version '2.2.1'
+}
+
+group = 'io.github.juribocca.securecredentials'
+version = '0.0.1'
+
+java {
+    withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
+tasks.withType(Jar).configureEach {
+    from('LICENSE') {
+        into('META-INF')
+    }
+}
+
+gradlePlugin {
+    website.set('https://github.com/juribocca/secure-credentials-gradle-plugin')
+    vcsUrl.set('https://github.com/juribocca/secure-credentials-gradle-plugin')
+    plugins {
+        secureCredentials {
+            id = 'io.github.juribocca.securecredentials'
+            implementationClass = 'dev.securecredentials.gradle.SecureCredentialsPlugin'
+            displayName = 'Secure Credentials Storage'
+            description = 'Delivers named confidential values to trusted Gradle tasks over HTTPS.'
+            tags.set(['credentials', 'secrets', 'security'])
+        }
+    }
+}
+
+publishing {
+    publications.withType(MavenPublication).configureEach {
+        pom {
+            licenses {
+                license {
+                    name = 'Apache License, Version 2.0'
+                    url = 'https://www.apache.org/licenses/LICENSE-2.0.txt'
+                }
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = 'releaseStaging'
+            url = layout.buildDirectory.dir('release-repository')
+        }
+    }
+}
