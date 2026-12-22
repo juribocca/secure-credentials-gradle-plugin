@@ -28,4 +28,4 @@ bash scripts/verify-staged-plugin.sh --coverage
 
 The tests exercise HTTPS reads and errors, identity lookup, delivery to child processes and resource embedding. The gate requires at least 80% line coverage and 49% branch coverage. Find the HTML and XML report under `build/reports/jacoco/integrationCoverageReport/`.
 
-Use this private repository for development. The [public source snapshot](https://github.com/juribocca/secure-credentials-gradle-plugin) is archived. The plugin is licensed under [Apache-2.0](LICENSE). See [Gitflow and release pipeline](GITFLOW.md) for branch rules and publication.
+The plugin is licensed under [Apache-2.0](LICENSE). See [Gitflow and release pipeline](GITFLOW.md) for branch rules and publication.

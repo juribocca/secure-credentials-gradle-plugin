@@ -25,6 +25,6 @@ A matching version tag on `main` publishes a multi-architecture AMD64 and ARM64 
 
 ## Gradle plugin
 
-The archived public plugin repository is the `0.0.1` source snapshot. Use the private development repository for branches, pull requests and CI. The Gradle metadata points to the archived public source repository.
+Use this public repository for branches, pull requests and CI. Write access and pull request creation are reserved for the owner and any explicitly authorized collaborators. Branches pushed to this repository are public. Keep confidential work in local branches until it is ready to share.
 
-The plugin workflow runs Gradle validation, SpotBugs, a consumer build against the staged Maven plugin and a JaCoCo coverage gate. A matching version tag on `main` validates the publication metadata and submits the plugin to the Gradle Plugin Portal. Configure `GRADLE_PUBLISH_KEY` and `GRADLE_PUBLISH_SECRET` as GitHub Actions secrets in the private development repository. The workflow passes them only to the publish step. The portal's release review is separate from the workflow result.
+The plugin workflow runs Gradle validation, SpotBugs, a consumer build against the staged Maven plugin and a JaCoCo coverage gate. A matching version tag on `main` validates the publication metadata and submits the plugin to the Gradle Plugin Portal. Configure `GRADLE_PUBLISH_KEY` and `GRADLE_PUBLISH_SECRET` as repository secrets in GitHub Actions. The workflow passes them only to the publish step. The portal's release review is separate from the workflow result.
