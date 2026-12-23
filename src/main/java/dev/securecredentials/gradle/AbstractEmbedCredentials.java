@@ -23,6 +23,10 @@ import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.TaskAction;
 
 public abstract class AbstractEmbedCredentials extends DefaultTask {
+    protected AbstractEmbedCredentials() {
+        setGroup(SecureCredentialsPlugin.TASK_GROUP);
+    }
+
     @ServiceReference("secureCredentials")
     public abstract Property<SecureCredentials> getCredentials();
 

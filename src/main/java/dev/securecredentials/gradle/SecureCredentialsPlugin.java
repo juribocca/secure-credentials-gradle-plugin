@@ -5,6 +5,8 @@ import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 
 public final class SecureCredentialsPlugin implements Plugin<Project> {
+    static final String TASK_GROUP = "secure credentials";
+
     @Override
     public void apply(Project project) {
         File userProperties = new File(project.getGradle().getGradleUserHomeDir(), "gradle.properties");
@@ -16,8 +18,9 @@ public final class SecureCredentialsPlugin implements Plugin<Project> {
                     spec.getParameters().getBuildCacheRequested().set(buildCacheRequested);
                 });
         project.getTasks().register("scsWhoAmI", ShowKeyIdentity.class, task -> {
-            task.setGroup("help");
+            task.setGroup(TASK_GROUP);
             task.setDescription("Shows the configured Secure Credentials Storage API key metadata.");
         });
+        project.getExtensions().add("secureCredentials", new SecureCredentialsExtension(project));
     }
 }

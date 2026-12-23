@@ -18,10 +18,12 @@ class Fixture(BaseHTTPRequestHandler):
         elif self.path == "/v1/me":
             self.respond(200, "application/json", json.dumps({
                 "id": None, "integrator": "Test Integrator", "role": "READER",
-                "expiresAt": "2099-01-01T00:00:00Z", "allowedNames": ["demo"],
+                "expiresAt": "2099-01-01T00:00:00Z", "allowedNames": ["demo", "war_demo"],
             }).encode())
         elif self.path == "/v1/secrets/demo":
             self.respond(200, "application/octet-stream", os.environ["SCS_FIXTURE_VALUE"].encode())
+        elif self.path == "/v1/secrets/war_demo":
+            self.respond(200, "application/octet-stream", ("war-" + os.environ["SCS_FIXTURE_VALUE"]).encode())
         elif self.path == "/v1/secrets/bad_type":
             self.respond(200, "text/plain", b"fictional")
         else:

@@ -40,6 +40,10 @@ public abstract class RunWithCredentials extends DefaultTask {
     private static final String API_TOKEN = "SCS_TOKEN";
     private static final Pattern ENV_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
+    public RunWithCredentials() {
+        setGroup(SecureCredentialsPlugin.TASK_GROUP);
+    }
+
     @ServiceReference("secureCredentials")
     public abstract Property<SecureCredentials> getCredentials();
 
