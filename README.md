@@ -14,11 +14,45 @@ Set `SCS_API_URL` to the HTTPS origin of a compatible backend and provide a scop
 
 Use the `SecureCredentials` build service inside task actions. The `RunWithCredentials` task can pass values to child processes through their environment, standard input, or temporary files. The embedding tasks require `--no-build-cache --no-configuration-cache`. Anyone with access to an artifact can extract values embedded in it.
 
+Run `./gradlew tasks --group "secure credentials"` to find `scsWhoAmI` and the embedding or process tasks configured in the project.
+
+## Android credentials DSL
+
+The development version of the plugin supports the following DSL for Android application and library modules. Apply the plugin to each module where you use it. Declare `secureCredentials` at the top level of the module's build file.
+
+```groovy
+secureCredentials {
+    android {
+        buildType('debug') {
+            buildConfigField 'PARTNER_ID', 'partner_id'
+            asset 'partner.endpoint', 'partner_endpoint'
+            nativeHeader 'PARTNER_NATIVE_VALUE', 'partner_native_value'
+        }
+        flavor('environment', 'demo') {
+            resValue 'string', 'partner_label', 'demo_partner_label'
+        }
+        flavor('environment', 'prod') {
+            resValue 'string', 'partner_label', 'prod_partner_label'
+        }
+    }
+}
+```
+
+Use `variant('demoDebug')` for a single full variant name, `buildType('debug')` for every debug variant, `flavor('environment', 'demo')` for a flavor across build types, or `allVariants { ... }` to include every variant. Matching declarations combine. If two matching declarations map the same destination to different secret names, the build fails.
+
+`buildConfigField` creates a Java `String` field. `resValue` creates a string resource. Entries declared with `asset` share `assets/secure-credentials.properties`. `nativeHeader` creates C/C++ string macros in `scs_credentials.h` for the selected variant and requires an Android external CMake build. To use the header in a target, add the include directory to its `CMakeLists.txt` and include the header where the macro is needed.
+
+```cmake
+target_include_directories(my_native_target PRIVATE "${SCS_GENERATED_INCLUDE_DIR}")
+```
+
+Build the intended variant with `./gradlew :app:assembleDemoDebug --no-build-cache --no-configuration-cache`. The plugin logs a warning and generated files remain under the module's build directory. APKs, AARs and native libraries can expose any values they contain.
+
 ## Build from source
 
 Run `./gradlew build` from this repository with JDK 17 or later. On Windows, run `gradlew.bat build`.
 
-To verify the staged plugin from a disposable consumer project and reproduce the CI coverage gate, use Bash, Python 3 and OpenSSL.
+To verify the staged plugin and reproduce the CI coverage gate, use Bash, Python 3 and OpenSSL. Set `ANDROID_HOME` to an Android SDK with Platform 36, Build Tools 35.0.0, NDK 27.0.12077973 and CMake 3.22.1 installed.
 
 ```sh
 ./gradlew build publishAllPublicationsToReleaseStagingRepository prepareCoverageAgent
@@ -26,6 +60,6 @@ bash scripts/verify-staged-plugin.sh --coverage
 ./gradlew integrationCoverageVerification
 ```
 
-The tests exercise HTTPS reads and errors, identity lookup, delivery to child processes and resource embedding. The gate requires at least 80% line coverage and 49% branch coverage. Find the HTML and XML report under `build/reports/jacoco/integrationCoverageReport/`.
+The tests exercise HTTPS reads and errors, identity lookup, delivery to child processes, resource embedding and an Android variant built from the DSL. The gate requires at least 80% line coverage and 49% branch coverage. Find the HTML and XML report under `build/reports/jacoco/integrationCoverageReport/`.
 
 The plugin is licensed under [Apache-2.0](LICENSE). See [Gitflow and release pipeline](GITFLOW.md) for branch rules and publication.

@@ -27,6 +27,8 @@ jobs:
           cache: gradle
       - name: Build, analyze and stage the plugin
         run: ./gradlew build publishAllPublicationsToReleaseStagingRepository prepareCoverageAgent
+      - name: Install the Android build tools
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
       - name: Run the instrumented consumer build
         run: bash scripts/verify-staged-plugin.sh --coverage
       - name: Enforce integration coverage minimums

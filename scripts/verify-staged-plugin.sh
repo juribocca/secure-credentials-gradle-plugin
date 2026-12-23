@@ -33,9 +33,17 @@ cat > "$consumer/settings.gradle" <<'GRADLE'
 pluginManagement {
     repositories {
         maven { url = uri(System.getenv('SCS_STAGING_REPOSITORY')) }
+        if (file('android-fixture').isDirectory()) {
+            google()
+            mavenCentral()
+            gradlePluginPortal()
+        }
     }
 }
 rootProject.name = 'secure-credentials-consumer'
+if (file('android-fixture').isDirectory()) {
+    include 'android-fixture'
+}
 GRADLE
 cat > "$consumer/build.gradle" <<GRADLE
 import dev.securecredentials.gradle.EmbedCredentials
@@ -90,6 +98,7 @@ GRADLE
 
 "$gradle_launcher" "${gradle_args[@]}" help --task scsWhoAmI > "$consumer/tasks.log"
 grep -Fq ':scsWhoAmI' "$consumer/tasks.log"
+grep -Fxq '     secure credentials' "$consumer/tasks.log"
 
 SCS_TOKEN="scs_$(openssl rand -base64 64 | tr '/+' '_-' | tr -d '=\n')"
 export SCS_TOKEN
@@ -161,8 +170,102 @@ expect_failure() {
 expect_failure verifyDenied 'The secrets API returned HTTP 403.'
 expect_failure verifyBadType 'The secrets API returned an unexpected content type.'
 
+if [[ ${1:-} == --coverage ]]; then
+    mkdir -p "$consumer/android-fixture/src/main/cpp"
+    cat > "$consumer/android-fixture/build.gradle" <<'GRADLE'
+plugins {
+    id 'com.android.application' version '8.13.0'
+    id 'io.github.juribocca.securecredentials'
+}
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+android {
+    namespace 'dev.securecredentials.fixture'
+    compileSdk 36
+    defaultConfig {
+        minSdk 23
+        ndk.abiFilters 'arm64-v8a'
+    }
+    flavorDimensions 'environment'
+    productFlavors {
+        demo { dimension 'environment' }
+        prod { dimension 'environment' }
+    }
+    ndkVersion '27.0.12077973'
+    externalNativeBuild.cmake {
+        path file('src/main/cpp/CMakeLists.txt')
+        version '3.22.1'
+    }
+}
+
+secureCredentials {
+    android {
+        flavor('environment', 'demo') {
+            resValue 'string', 'fixture_value', 'demo'
+        }
+        buildType('debug') {
+            buildConfigField 'FIXTURE_VALUE', 'demo'
+        }
+        variant('demoDebug') {
+            asset 'fixture', 'demo'
+            nativeHeader 'FIXTURE_VALUE', 'demo'
+        }
+        allVariants {
+            resValue 'string', 'shared_value', 'demo'
+        }
+    }
+}
+GRADLE
+    cat > "$consumer/android-fixture/src/main/AndroidManifest.xml" <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+XML
+    cat > "$consumer/android-fixture/src/main/cpp/CMakeLists.txt" <<'CMAKE'
+cmake_minimum_required(VERSION 3.22.1)
+project(scs_fixture C)
+add_library(scs_fixture SHARED fixture.c)
+target_include_directories(scs_fixture PRIVATE "${SCS_GENERATED_INCLUDE_DIR}")
+CMAKE
+    cat > "$consumer/android-fixture/src/main/cpp/fixture.c" <<'C'
+#include "scs_credentials.h"
+const char *scs_fixture(void) {
+    return FIXTURE_VALUE;
+}
+C
+    if ! "$gradle_launcher" "${gradle_args[@]}" --no-build-cache \
+        :android-fixture:assembleDemoDebug :android-fixture:generateProdReleaseResValues \
+        > "$consumer/android.log" 2>&1; then
+        grep -Fv -f <(printf '%s\n' "$SCS_TOKEN" "$SCS_FIXTURE_VALUE") "$consumer/android.log" >&2
+        exit 1
+    fi
+    python3 - "$consumer/android-fixture/build" <<'PYTHON'
+import os
+from pathlib import Path
+import sys
+from zipfile import ZipFile
+
+build = Path(sys.argv[1])
+expected = os.environ["SCS_FIXTURE_VALUE"]
+apk, = (build / "outputs/apk/demo/debug").glob("*.apk")
+with ZipFile(apk) as archive:
+    assert f"fixture={expected}" in archive.read("assets/secure-credentials.properties").decode().splitlines()
+    assert expected.encode() in archive.read("lib/arm64-v8a/libscs_fixture.so")
+
+build_config, = (build / "generated/source/buildConfig/demo/debug").rglob("BuildConfig.java")
+assert f'FIXTURE_VALUE = "{expected}"' in build_config.read_text()
+generated, = (build / "generated/res/resValues/prod/release").rglob("*.xml")
+assert 'name="shared_value"' in generated.read_text()
+assert 'name="fixture_value"' not in generated.read_text()
+PYTHON
+    grep -Fq 'WARNING [:android-fixture:scsEmbedDemoDebugAssets]' "$consumer/android.log"
+    grep -Fq 'WARNING [:android-fixture:scsEmbedDemoDebugNativeHeader]' "$consumer/android.log"
+fi
+
 if grep -Fq -f <(printf '%s\n' "$SCS_TOKEN" "$SCS_FIXTURE_VALUE") \
-    "$consumer/identity.log" "$consumer/success.log" "$consumer/verifyDenied.log" "$consumer/verifyBadType.log"; then
+    "$consumer"/*.log; then
     echo 'The plugin wrote a fixture token or value to its build log.' >&2
     exit 1
 fi
