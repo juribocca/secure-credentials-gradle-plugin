@@ -6,17 +6,17 @@ Secure Credentials retrieves named confidential values from a compatible HTTPS A
 
 ```groovy
 plugins {
-    id 'io.github.juribocca.securecredentials' version '0.0.1'
+    id 'io.github.juribocca.securecredentials' version '0.0.2'
 }
 ```
 
 ```kotlin
 plugins {
-    id("io.github.juribocca.securecredentials") version "0.0.1"
+    id("io.github.juribocca.securecredentials") version "0.0.2"
 }
 ```
 
-Set `SCS_API_URL` to the HTTPS origin of a compatible backend. Use a scoped token from your backend administrator. Set `SCS_TOKEN` in the build environment, or set `secureCredentials.token` in the `gradle.properties` file under Gradle User Home (`~/.gradle` by default). The environment variable takes precedence. Run `./gradlew scsWhoAmI` from the consuming project to check the configured identity and scope without printing the token. Use `gradlew.bat` on Windows.
+Set `SCS_API_URL` to the HTTPS origin of a compatible backend. Use a scoped token from your backend administrator. Set `SCS_TOKEN` in the build environment, or set `secureCredentials.token` in the `gradle.properties` file under Gradle User Home (`~/.gradle` by default). The environment variable takes precedence. If your server uses a private CA, set `SCS_CA_CERT` to the path of its PEM certificate. Run `./gradlew scsWhoAmI` from the consuming project to check the configured identity and scope without printing the token. Use `gradlew.bat` on Windows.
 
 Run `./gradlew tasks --group "secure credentials"` to find `scsWhoAmI` and the embedding or process tasks configured in the project.
 
