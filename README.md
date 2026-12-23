@@ -1,6 +1,6 @@
 # Secure Credentials Gradle Plugin
 
-Secure Credentials retrieves named confidential values from a compatible HTTPS API during Gradle task execution. The plugin targets Java 17. The repository contains the Gradle plugin sources.
+Secure Credentials retrieves named confidential values from a compatible HTTPS API during Gradle task execution. Use JDK 17 or later. The release checks use Gradle 8.14.5 and Android Gradle Plugin 8.13.0.
 
 ## Apply the plugin
 
@@ -10,15 +10,47 @@ plugins {
 }
 ```
 
-Set `SCS_API_URL` to the HTTPS origin of a compatible backend and provide a scoped token through `SCS_TOKEN` or the `secureCredentials.token` property in Gradle User Home. Run `./gradlew scsWhoAmI` from the consuming project to check the configured identity and scope without printing the token.
+```kotlin
+plugins {
+    id("io.github.juribocca.securecredentials") version "0.0.1"
+}
+```
 
-Use the `SecureCredentials` build service inside task actions. The `RunWithCredentials` task can pass values to child processes through their environment, standard input, or temporary files. The embedding tasks require `--no-build-cache --no-configuration-cache`. Anyone with access to an artifact can extract values embedded in it.
+Set `SCS_API_URL` to the HTTPS origin of a compatible backend. Use a scoped token from your backend administrator. Set `SCS_TOKEN` in the build environment, or set `secureCredentials.token` in the `gradle.properties` file under Gradle User Home (`~/.gradle` by default). The environment variable takes precedence. Run `./gradlew scsWhoAmI` from the consuming project to check the configured identity and scope without printing the token. Use `gradlew.bat` on Windows.
 
 Run `./gradlew tasks --group "secure credentials"` to find `scsWhoAmI` and the embedding or process tasks configured in the project.
 
+## Choose a destination
+
+| Destination | Gradle configuration | How to read the value |
+| --- | --- | --- |
+| Child process | `RunWithCredentials` | Environment, standard input, or a temporary file |
+| JAR or WAR | `jar { property ... }` or `war { property ... }` | Classpath properties file or generated accessor |
+| Android build config | `buildConfigField` | `BuildConfig.FIELD_NAME` |
+| Android string resource | `resValue` | `context.getString(R.string.resource_name)` |
+| Android asset | `asset` | Android asset manager or generated accessor with an app `Context` |
+| Android CMake target | `nativeHeader` | Macro from `scs_credentials.h` |
+
+For JAR, WAR and Android embedding, build with `--no-build-cache --no-configuration-cache`. The generator stops before retrieving values if either cache is active. Anyone with access to the archive or native library can extract embedded values.
+
+## Pass a value to a build process
+
+Use the `SecureCredentials` build service inside task actions, or configure a `RunWithCredentials` task. This example exposes the API value named `deployment_token` to a local tool as `DEPLOYMENT_TOKEN`.
+
+```kotlin
+import dev.securecredentials.gradle.RunWithCredentials
+
+tasks.register<RunWithCredentials>("runDeploymentTool") {
+    executable.set(layout.projectDirectory.file("tools/deploy").asFile.absolutePath)
+    environmentSecrets.put("DEPLOYMENT_TOKEN", "deployment_token")
+}
+```
+
+Run `./gradlew runDeploymentTool`. Use `stdinSecret.set("secret_name")` for standard input or `fileSecrets.put("CREDENTIAL_FILE", "secret_name")` to pass a temporary file path through the named environment variable.
+
 ## JAR and WAR credentials DSL
 
-In the development version of the plugin, declare each archive explicitly in the module's top-level `secureCredentials` block. Apply the Gradle `java` plugin for `jar` and the `war` plugin for `war`. The `war` plugin also applies `java`.
+Declare each archive explicitly in the module's top-level `secureCredentials` block. Apply the Gradle `java` plugin for `jar` and the `war` plugin for `war`. The `war` plugin also applies `java`.
 
 ```groovy
 secureCredentials {
@@ -28,6 +60,20 @@ secureCredentials {
     }
     war {
         property 'service.endpoint', 'web_endpoint'
+    }
+}
+```
+
+In `build.gradle.kts`, use the same blocks with function calls.
+
+```kotlin
+secureCredentials {
+    accessor("com.example.build.SecureBuildValues")
+    jar {
+        property("service.endpoint", "cli_endpoint")
+    }
+    war {
+        property("service.endpoint", "web_endpoint")
     }
 }
 ```
@@ -48,22 +94,22 @@ Run `./gradlew jar war --no-build-cache --no-configuration-cache` for a project 
 
 ## Android credentials DSL
 
-The development version of the plugin supports the following DSL for Android application and library modules. Apply the plugin to each module where you use it. Declare `secureCredentials` at the top level of the module's build file.
+Apply the plugin alongside `com.android.application` or `com.android.library` in each module that uses it. Declare `secureCredentials` at the top level of the build file. The following Kotlin DSL example assumes the Android module already declares an `environment` flavor dimension with `demo` and `prod` flavors, and configures an external CMake build.
 
-```groovy
+```kotlin
 secureCredentials {
     android {
-        accessor 'com.example.build.SecureBuildValues'
-        buildType('debug') {
-            buildConfigField 'PARTNER_ID', 'partner_id'
-            asset 'partner.endpoint', 'partner_endpoint'
-            nativeHeader 'PARTNER_NATIVE_VALUE', 'partner_native_value'
+        accessor("com.example.build.SecureBuildValues")
+        buildType("debug") {
+            buildConfigField("PARTNER_ID", "partner_id")
+            asset("partner.endpoint", "partner_endpoint")
+            nativeHeader("PARTNER_NATIVE_VALUE", "partner_native_value")
         }
-        flavor('environment', 'demo') {
-            resValue 'string', 'partner_label', 'demo_partner_label'
+        flavor("environment", "demo") {
+            resValue("string", "partner_label", "demo_partner_label")
         }
-        flavor('environment', 'prod') {
-            resValue 'string', 'partner_label', 'prod_partner_label'
+        flavor("environment", "prod") {
+            resValue("string", "partner_label", "prod_partner_label")
         }
     }
 }
@@ -76,7 +122,24 @@ Use `variant('demoDebug')` for a single full variant name, `buildType('debug')` 
 `buildConfigField` creates a Java `String` field. `resValue` creates a string resource. Entries declared with `asset` share `assets/secure-credentials.properties`. `nativeHeader` creates C/C++ string macros in `scs_credentials.h` for the selected variant and requires an Android external CMake build. To use the header in a target, add the include directory to its `CMakeLists.txt` and include the header where the macro is needed.
 
 ```cmake
-target_include_directories(my_native_target PRIVATE "${SCS_GENERATED_INCLUDE_DIR}")
+if(DEFINED SCS_GENERATED_INCLUDE_DIR)
+    target_include_directories(my_native_target PRIVATE "${SCS_GENERATED_INCLUDE_DIR}")
+    target_compile_definitions(my_native_target PRIVATE SCS_HAS_CREDENTIALS)
+endif()
+```
+
+```cpp
+#ifdef SCS_HAS_CREDENTIALS
+#include "scs_credentials.h"
+#endif
+
+const char* partnerValue() {
+#ifdef SCS_HAS_CREDENTIALS
+    return PARTNER_NATIVE_VALUE;
+#else
+    return nullptr;
+#endif
+}
 ```
 
 Build the intended variant with `./gradlew :app:assembleDemoDebug --no-build-cache --no-configuration-cache`. The plugin logs a warning and generated files remain under the module's build directory. APKs, AARs and native libraries can expose any values they contain.
