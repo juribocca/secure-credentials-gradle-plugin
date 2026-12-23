@@ -58,11 +58,15 @@ plugins {
 }
 
 secureCredentials {
+    accessor 'dev.securecredentials.fixture.BuildValues'
     jar {
         property 'fixture.jar', 'demo'
+        property 'fixture.shared', 'demo'
+        property 'fixture-jar', 'demo'
     }
     war {
-        property 'fixture.war', 'demo'
+        property 'fixture.war', 'war_demo'
+        property 'fixture.shared', 'war_demo'
     }
 }
 
@@ -105,6 +109,30 @@ tasks.register('embedNativeFixture', EmbedNativeCredentials) {
     outputDirectory.set(layout.buildDirectory.dir('native-fixture'))
 }
 GRADLE
+
+mkdir -p "$consumer/src/main/java/dev/securecredentials/fixture"
+cat > "$consumer/src/main/java/dev/securecredentials/fixture/VerifyArchiveAccessor.java" <<'JAVA'
+package dev.securecredentials.fixture;
+
+public final class VerifyArchiveAccessor {
+    public static void main(String[] args) {
+        boolean war = args[0].equals("war");
+        String expected = (war ? "war-" : "") + System.getenv("SCS_FIXTURE_VALUE");
+        String specific = war ? BuildValues.fixtureWar() : BuildValues.get("fixture-jar");
+        if (!expected.equals(BuildValues.fixtureShared()) || !expected.equals(specific)) {
+            throw new AssertionError("The accessor returned a different value.");
+        }
+        try {
+            BuildValues.get(war ? "fixture.jar" : "fixture.war");
+            throw new AssertionError("The accessor returned an unconfigured property.");
+        } catch (IllegalStateException error) {
+            if (!error.getMessage().startsWith("Missing secure credentials property: ")) {
+                throw error;
+            }
+        }
+    }
+}
+JAVA
 
 "$gradle_launcher" "${gradle_args[@]}" help --task scsWhoAmI > "$consumer/tasks.log"
 grep -Fq ':scsWhoAmI' "$consumer/tasks.log"
@@ -154,6 +182,14 @@ assert sys.stdin.buffer.read() == expected
 assert "SCS_TOKEN" not in os.environ
 PYTHON
 
+env -u SCS_TOKEN -u SCS_API_URL "$gradle_launcher" "${gradle_args[@]}" --no-build-cache compileJava \
+    > "$consumer/compile.log" 2>&1
+grep -Fq ':scsGenerateCredentialsAccessor' "$consumer/compile.log"
+if grep -Fq ':scsEmbed' "$consumer/compile.log"; then
+    echo 'Compiling the accessor unexpectedly scheduled credential embedding.' >&2
+    exit 1
+fi
+
 "$gradle_launcher" "${gradle_args[@]}" --no-configuration-cache --no-build-cache \
     scsWhoAmI verifyValue verifyProcess embedFixture embedNativeFixture jar war > "$consumer/success.log" 2>&1
 grep -Fq 'Allowed secret names: demo' "$consumer/success.log"
@@ -162,10 +198,12 @@ grep -Fq 'WARNING [:scsEmbedWarCredentials]' "$consumer/success.log"
 python3 - "$consumer" <<'PYTHON'
 import os
 from pathlib import Path
+import subprocess
 import sys
 from zipfile import ZipFile
 
-build = Path(sys.argv[1]) / "build"
+consumer = Path(sys.argv[1])
+build = consumer / "build"
 expected = os.environ["SCS_FIXTURE_VALUE"]
 assert "fixture=" + expected in (build / "fixture/secure-credentials.properties").read_text().splitlines()
 escaped = "".join(f"\\x{byte:02x}" for byte in expected.encode())
@@ -174,7 +212,21 @@ for suffix, directory in (("jar", ""), ("war", "WEB-INF/classes/")):
     artifact, = (build / "libs").glob(f"*.{suffix}")
     with ZipFile(artifact) as archive:
         properties = archive.read(directory + "secure-credentials.properties").decode().splitlines()
-        assert [line for line in properties if not line.startswith("#")] == [f"fixture.{suffix}={expected}"]
+        packaged_value = expected if suffix == "jar" else "war-" + expected
+        entries = {f"fixture.{suffix}={packaged_value}", f"fixture.shared={packaged_value}"}
+        if suffix == "jar":
+            entries.add(f"fixture-jar={packaged_value}")
+        assert {line for line in properties if not line.startswith("#")} == entries
+        accessor = archive.read(directory + "dev/securecredentials/fixture/BuildValues.class")
+        assert expected.encode() not in accessor
+        classpath = artifact
+        if suffix == "war":
+            unpacked = consumer / "exploded-war"
+            archive.extractall(unpacked)
+            classpath = unpacked / directory
+    env = {key: value for key, value in os.environ.items() if key not in ("SCS_TOKEN", "SCS_API_URL")}
+    subprocess.run(["java", "-cp", str(classpath), "dev.securecredentials.fixture.VerifyArchiveAccessor", suffix],
+                   env=env, check=True)
 PYTHON
 
 expect_failure() {

@@ -22,6 +22,7 @@ In the development version of the plugin, declare each archive explicitly in the
 
 ```groovy
 secureCredentials {
+    accessor 'com.example.build.SecureBuildValues'
     jar {
         property 'service.endpoint', 'cli_endpoint'
     }
@@ -32,6 +33,16 @@ secureCredentials {
 ```
 
 Each `property` maps an archive property name to a secret name in the API. The standard `jar` task places `secure-credentials.properties` at the root of the JAR. The standard `war` task places its own file at `WEB-INF/classes/secure-credentials.properties`.
+
+`accessor` optionally generates a Java class in the module's main source set. Import it anywhere in the module's application code. Compilation generates the class from property names without contacting the API. The class reads the packaged properties file at runtime.
+
+```java
+import com.example.build.SecureBuildValues;
+
+String endpoint = SecureBuildValues.serviceEndpoint();
+```
+
+The accessor generates methods such as `serviceEndpoint()` for keys like `service.endpoint`. Use `SecureBuildValues.get("service.endpoint")` for any key, including keys with names that cannot be mapped to a unique Java method. Each artifact supplies its own values. The accessor reports a missing resource or property with `IllegalStateException`. When running from unpackaged classes, provide a classpath properties file with fictional values for tests.
 
 Run `./gradlew jar war --no-build-cache --no-configuration-cache` for a project that uses both blocks. The tasks warn that values can be extracted from the archives. For custom archive tasks, wire the output of an `EmbedCredentials` task directly.
 

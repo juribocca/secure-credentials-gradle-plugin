@@ -10,6 +10,8 @@ import javax.lang.model.SourceVersion;
 import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
+import org.gradle.api.plugins.JavaPluginExtension;
+import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.bundling.Jar;
 
@@ -19,6 +21,8 @@ public final class SecureCredentialsExtension {
     private final Android android = new Android();
     private final Archive jar = new Archive();
     private final Archive war = new Archive();
+    private TaskProvider<GenerateCredentialsAccessor> accessor;
+    private String accessorClass;
     private boolean androidConfigured;
 
     SecureCredentialsExtension(Project project) {
@@ -41,12 +45,41 @@ public final class SecureCredentialsExtension {
         war(target -> configureClosure(configure, target));
     }
 
+    /** Generates an accessor in the main Java source set for the configured archive properties. */
+    public void accessor(String className) {
+        requirePlugin("accessor", "java");
+        GenerateCredentialsAccessor.validateClassName(className);
+        if (accessor != null) {
+            if (!accessorClass.equals(className)) {
+                throw new GradleException("Configure one secureCredentials accessor per project.");
+            }
+            return;
+        }
+        accessorClass = className;
+        var directory = project.getLayout().getBuildDirectory().dir("generated/sources/secure-credentials/main");
+        accessor = project.getTasks().register("scsGenerateCredentialsAccessor",
+                GenerateCredentialsAccessor.class, task -> {
+                    task.setGroup(SecureCredentialsPlugin.TASK_GROUP);
+                    task.setDescription("Generates Java accessors for confidential archive properties.");
+                    task.getClassName().set(className);
+                    task.getOutputDirectory().set(directory);
+                });
+        updateAccessor(jar);
+        updateAccessor(war);
+        project.getExtensions().getByType(JavaPluginExtension.class).getSourceSets()
+                .getByName(SourceSet.MAIN_SOURCE_SET_NAME).getJava().srcDir(accessor);
+    }
+
+    private void updateAccessor(Archive archive) {
+        if (accessor != null) {
+            var keys = List.copyOf(archive.entries.keySet());
+            accessor.configure(task -> task.getKeys().addAll(keys));
+        }
+    }
+
     private void configureArchive(String archiveTask, String requiredPlugin, String generatorName,
             String archivePath, Archive archive, Action<? super Archive> configure) {
-        if (!project.getPluginManager().hasPlugin(requiredPlugin)) {
-            throw new GradleException("secureCredentials." + archiveTask
-                    + " requires the Gradle '" + requiredPlugin + "' plugin.");
-        }
+        requirePlugin(archiveTask, requiredPlugin);
         configure.execute(archive);
         if (archive.entries.isEmpty()) {
             return;
@@ -62,6 +95,13 @@ public final class SecureCredentialsExtension {
             project.getTasks().named(archiveTask, Jar.class).configure(task -> task.with(credentials));
         }
         archive.generator.configure(task -> task.getEntries().set(archive.entries));
+        updateAccessor(archive);
+    }
+
+    private void requirePlugin(String block, String plugin) {
+        if (!project.getPluginManager().hasPlugin(plugin)) {
+            throw new GradleException("secureCredentials." + block + " requires the Gradle '" + plugin + "' plugin.");
+        }
     }
 
     public static final class Archive {
