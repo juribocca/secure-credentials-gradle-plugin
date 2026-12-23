@@ -10,15 +10,67 @@ import javax.lang.model.SourceVersion;
 import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
+import org.gradle.api.tasks.TaskProvider;
+import org.gradle.api.tasks.bundling.Jar;
 
 /** Declares the destinations for credentials used by the build. */
 public final class SecureCredentialsExtension {
     private final Project project;
     private final Android android = new Android();
+    private final Archive jar = new Archive();
+    private final Archive war = new Archive();
     private boolean androidConfigured;
 
     SecureCredentialsExtension(Project project) {
         this.project = project;
+    }
+
+    public void jar(Action<? super Archive> configure) {
+        configureArchive("jar", "java", "scsEmbedJarCredentials", "", jar, configure);
+    }
+
+    public void jar(Closure<?> configure) {
+        jar(target -> configureClosure(configure, target));
+    }
+
+    public void war(Action<? super Archive> configure) {
+        configureArchive("war", "war", "scsEmbedWarCredentials", "WEB-INF/classes", war, configure);
+    }
+
+    public void war(Closure<?> configure) {
+        war(target -> configureClosure(configure, target));
+    }
+
+    private void configureArchive(String archiveTask, String requiredPlugin, String generatorName,
+            String archivePath, Archive archive, Action<? super Archive> configure) {
+        if (!project.getPluginManager().hasPlugin(requiredPlugin)) {
+            throw new GradleException("secureCredentials." + archiveTask
+                    + " requires the Gradle '" + requiredPlugin + "' plugin.");
+        }
+        configure.execute(archive);
+        if (archive.entries.isEmpty()) {
+            return;
+        }
+        if (archive.generator == null) {
+            var directory = project.getLayout().getBuildDirectory().dir("generated/secure-credentials/" + archiveTask);
+            archive.generator = project.getTasks().register(generatorName, EmbedCredentials.class, task -> {
+                task.setDescription("Generates confidential properties for the " + archiveTask + " archive.");
+                task.getOutputDirectory().set(directory);
+            });
+            var properties = archive.generator.flatMap(EmbedCredentials::getPropertiesFile);
+            var credentials = project.copySpec(spec -> spec.from(properties).into(archivePath));
+            project.getTasks().named(archiveTask, Jar.class).configure(task -> task.with(credentials));
+        }
+        archive.generator.configure(task -> task.getEntries().set(archive.entries));
+    }
+
+    public static final class Archive {
+        private final Map<String, String> entries = new LinkedHashMap<>();
+        private TaskProvider<EmbedCredentials> generator;
+
+        public void property(String name, String secret) {
+            addProperty(entries, name, secret, "archive property");
+        }
     }
 
     public void android(Action<? super Android> configure) {
@@ -144,10 +196,7 @@ public final class SecureCredentialsExtension {
 
         /** Adds an entry to the generated secure-credentials.properties asset. */
         public void asset(String property, String secret) {
-            if (property.isBlank()) {
-                throw new GradleException("An asset entry requires a property name.");
-            }
-            add(assets, property, secret);
+            addProperty(assets, property, secret, "Android asset property");
         }
 
         /** Adds a macro to the generated scs_credentials.h header. */
@@ -157,15 +206,22 @@ public final class SecureCredentialsExtension {
             }
             add(headers, macro, secret);
         }
+    }
 
-        private static void add(Map<String, String> entries, String name, String secret) {
-            if (secret == null || !SecureCredentials.SECRET_NAME.matcher(secret).matches()) {
-                throw new GradleException("Invalid secret name in the Android credentials DSL.");
-            }
-            String previous = entries.putIfAbsent(name, secret);
-            if (previous != null && !previous.equals(secret)) {
-                throw new GradleException("Conflicting Android credential declarations for " + name + ".");
-            }
+    private static void addProperty(Map<String, String> entries, String name, String secret, String destination) {
+        if (name == null || name.isBlank()) {
+            throw new GradleException("A " + destination + " requires a property name.");
+        }
+        add(entries, name, secret);
+    }
+
+    private static void add(Map<String, String> entries, String name, String secret) {
+        if (secret == null || !SecureCredentials.SECRET_NAME.matcher(secret).matches()) {
+            throw new GradleException("Invalid secret name in the credentials DSL.");
+        }
+        String previous = entries.putIfAbsent(name, secret);
+        if (previous != null && !previous.equals(secret)) {
+            throw new GradleException("Conflicting credential declarations for " + name + ".");
         }
     }
 }

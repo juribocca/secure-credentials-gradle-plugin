@@ -16,6 +16,25 @@ Use the `SecureCredentials` build service inside task actions. The `RunWithCrede
 
 Run `./gradlew tasks --group "secure credentials"` to find `scsWhoAmI` and the embedding or process tasks configured in the project.
 
+## JAR and WAR credentials DSL
+
+In the development version of the plugin, declare each archive explicitly in the module's top-level `secureCredentials` block. Apply the Gradle `java` plugin for `jar` and the `war` plugin for `war`. The `war` plugin also applies `java`.
+
+```groovy
+secureCredentials {
+    jar {
+        property 'service.endpoint', 'cli_endpoint'
+    }
+    war {
+        property 'service.endpoint', 'web_endpoint'
+    }
+}
+```
+
+Each `property` maps an archive property name to a secret name in the API. The standard `jar` task places `secure-credentials.properties` at the root of the JAR. The standard `war` task places its own file at `WEB-INF/classes/secure-credentials.properties`.
+
+Run `./gradlew jar war --no-build-cache --no-configuration-cache` for a project that uses both blocks. The tasks warn that values can be extracted from the archives. For custom archive tasks, wire the output of an `EmbedCredentials` task directly.
+
 ## Android credentials DSL
 
 The development version of the plugin supports the following DSL for Android application and library modules. Apply the plugin to each module where you use it. Declare `secureCredentials` at the top level of the module's build file.

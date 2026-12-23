@@ -53,7 +53,17 @@ import dev.securecredentials.gradle.SecureCredentials
 import org.gradle.api.services.ServiceReference
 
 plugins {
+    id 'war'
     id 'io.github.juribocca.securecredentials' version '$version'
+}
+
+secureCredentials {
+    jar {
+        property 'fixture.jar', 'demo'
+    }
+    war {
+        property 'fixture.war', 'demo'
+    }
 }
 
 abstract class VerifyValue extends DefaultTask {
@@ -145,18 +155,26 @@ assert "SCS_TOKEN" not in os.environ
 PYTHON
 
 "$gradle_launcher" "${gradle_args[@]}" --no-configuration-cache --no-build-cache \
-    scsWhoAmI verifyValue verifyProcess embedFixture embedNativeFixture > "$consumer/success.log" 2>&1
+    scsWhoAmI verifyValue verifyProcess embedFixture embedNativeFixture jar war > "$consumer/success.log" 2>&1
 grep -Fq 'Allowed secret names: demo' "$consumer/success.log"
+grep -Fq 'WARNING [:scsEmbedJarCredentials]' "$consumer/success.log"
+grep -Fq 'WARNING [:scsEmbedWarCredentials]' "$consumer/success.log"
 python3 - "$consumer" <<'PYTHON'
 import os
 from pathlib import Path
 import sys
+from zipfile import ZipFile
 
 build = Path(sys.argv[1]) / "build"
 expected = os.environ["SCS_FIXTURE_VALUE"]
 assert "fixture=" + expected in (build / "fixture/secure-credentials.properties").read_text().splitlines()
 escaped = "".join(f"\\x{byte:02x}" for byte in expected.encode())
 assert f'#define FIXTURE_VALUE "{escaped}"' in (build / "native-fixture/scs_credentials.h").read_text().splitlines()
+for suffix, directory in (("jar", ""), ("war", "WEB-INF/classes/")):
+    artifact, = (build / "libs").glob(f"*.{suffix}")
+    with ZipFile(artifact) as archive:
+        properties = archive.read(directory + "secure-credentials.properties").decode().splitlines()
+        assert [line for line in properties if not line.startswith("#")] == [f"fixture.{suffix}={expected}"]
 PYTHON
 
 expect_failure() {
