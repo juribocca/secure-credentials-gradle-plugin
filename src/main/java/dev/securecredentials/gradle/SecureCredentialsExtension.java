@@ -3,8 +3,10 @@ package dev.securecredentials.gradle;
 import groovy.lang.Closure;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 import javax.lang.model.SourceVersion;
 import org.gradle.api.Action;
@@ -141,6 +143,28 @@ public final class SecureCredentialsExtension {
 
     public static final class Android {
         private final List<Rule> rules = new ArrayList<>();
+        private String accessorClass;
+
+        /** Generates a Java accessor for Android asset properties. */
+        public void accessor(String className) {
+            GenerateCredentialsAccessor.validateClassName(className);
+            if (accessorClass != null && !accessorClass.equals(className)) {
+                throw new GradleException("Configure one secureCredentials Android accessor per module.");
+            }
+            accessorClass = className;
+        }
+
+        String accessorClass() {
+            return accessorClass;
+        }
+
+        Set<String> assetKeys() {
+            Set<String> keys = new LinkedHashSet<>();
+            for (Rule rule : rules) {
+                keys.addAll(rule.entries().assets.keySet());
+            }
+            return keys;
+        }
 
         boolean has(Predicate<Destinations> destination) {
             return rules.stream().anyMatch(rule -> destination.test(rule.entries()));

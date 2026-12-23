@@ -53,6 +53,7 @@ The development version of the plugin supports the following DSL for Android app
 ```groovy
 secureCredentials {
     android {
+        accessor 'com.example.build.SecureBuildValues'
         buildType('debug') {
             buildConfigField 'PARTNER_ID', 'partner_id'
             asset 'partner.endpoint', 'partner_endpoint'
@@ -69,6 +70,8 @@ secureCredentials {
 ```
 
 Use `variant('demoDebug')` for a single full variant name, `buildType('debug')` for every debug variant, `flavor('environment', 'demo')` for a flavor across build types, or `allVariants { ... }` to include every variant. Matching declarations combine. If two matching declarations map the same destination to different secret names, the build fails.
+
+`accessor` optionally generates a Java class for Android asset properties. Call `SecureBuildValues.get(context, "partner.endpoint")` or `SecureBuildValues.partnerEndpoint(context)` from Java or Kotlin, passing a `Context` from the app. The class reads `assets/secure-credentials.properties` at runtime through that context's `AssetManager`. Every variant can compile against the same class. A call throws `IllegalStateException` if the current variant has no credentials asset or lacks the requested property. [Android AssetManager reference](https://developer.android.com/reference/android/content/res/AssetManager)
 
 `buildConfigField` creates a Java `String` field. `resValue` creates a string resource. Entries declared with `asset` share `assets/secure-credentials.properties`. `nativeHeader` creates C/C++ string macros in `scs_credentials.h` for the selected variant and requires an Android external CMake build. To use the header in a target, add the include directory to its `CMakeLists.txt` and include the header where the macro is needed.
 

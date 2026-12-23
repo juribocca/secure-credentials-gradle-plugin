@@ -18,10 +18,11 @@ import org.gradle.api.provider.Property;
 import org.gradle.api.provider.SetProperty;
 import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.Input;
+import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.TaskAction;
 
-/** Generates source code with property names and a classpath resource reader. */
+/** Generates source code with property names and a reader for the packaged properties file. */
 @CacheableTask
 public abstract class GenerateCredentialsAccessor extends DefaultTask {
     private static final Pattern METHOD_KEY = Pattern.compile("[A-Za-z][A-Za-z0-9]*(?:[._-][A-Za-z0-9]+)*");
@@ -32,21 +33,24 @@ public abstract class GenerateCredentialsAccessor extends DefaultTask {
             package @package@;
 
             public final class @class@ {
-                private static java.util.Properties properties;
-
                 private @class@() {}
 
                 /**
                  * Returns a property from the credentials file packaged with the application.
                  * @throws java.lang.IllegalStateException if the file or property is missing
                  */
-                public static java.lang.String get(java.lang.String key) {
-                    java.lang.String value = loadProperties().getProperty(key);
+                public static java.lang.String get(@contextPrefix@java.lang.String key) {
+                    java.lang.String value = loadProperties(@contextArgument@).getProperty(key);
                     if (value == null) {
                         throw new java.lang.IllegalStateException("Missing secure credentials property: " + key);
                     }
                     return value;
                 }
+            """;
+
+    private static final String CLASSPATH_READER = """
+
+                private static java.util.Properties properties;
 
                 private static synchronized java.util.Properties loadProperties() {
                     if (properties == null) {
@@ -66,11 +70,30 @@ public abstract class GenerateCredentialsAccessor extends DefaultTask {
                 }
             """;
 
+    private static final String ANDROID_ASSET_READER = """
+
+                private static java.util.Properties loadProperties(android.content.Context context) {
+                    try (java.io.InputStream input = context.getAssets().open("secure-credentials.properties")) {
+                        java.util.Properties loaded = new java.util.Properties();
+                        loaded.load(input);
+                        return loaded;
+                    } catch (java.io.FileNotFoundException error) {
+                        throw new java.lang.IllegalStateException("Missing Android asset secure-credentials.properties.");
+                    } catch (java.io.IOException | java.lang.IllegalArgumentException error) {
+                        throw new java.lang.IllegalStateException("Could not read Android asset secure-credentials.properties.");
+                    }
+                }
+            """;
+
     @Input
     public abstract Property<String> getClassName();
 
     @Input
     public abstract SetProperty<String> getKeys();
+
+    @Optional
+    @Input
+    public abstract Property<Boolean> getAndroidAssets();
 
     @OutputDirectory
     public abstract DirectoryProperty getOutputDirectory();
@@ -92,15 +115,25 @@ public abstract class GenerateCredentialsAccessor extends DefaultTask {
         int separator = name.lastIndexOf('.');
         String packageName = name.substring(0, separator);
         String className = name.substring(separator + 1);
-        StringBuilder source = new StringBuilder(SOURCE.replace("@package@", packageName).replace("@class@", className));
+        boolean androidAssets = getAndroidAssets().getOrElse(false);
+        String contextParameter = androidAssets ? "android.content.Context context" : "";
+        String contextArgument = androidAssets ? "context" : "";
+        StringBuilder source = new StringBuilder(SOURCE
+                .replace("@package@", packageName)
+                .replace("@class@", className)
+                .replace("@contextPrefix@", androidAssets ? contextParameter + ", " : "")
+                .replace("@contextArgument@", contextArgument));
+        source.append(androidAssets ? ANDROID_ASSET_READER : CLASSPATH_READER.replace("@class@", className));
         methods(getKeys().get()).forEach((method, keys) -> {
             if (keys.size() == 1) {
                 source.append("""
 
-                            public static java.lang.String @method@() {
-                                return get("@key@");
+                            public static java.lang.String @method@(@contextParameter@) {
+                                return get(@contextPrefix@"@key@");
                             }
-                        """.replace("@method@", method).replace("@key@", keys.get(0)));
+                        """.replace("@method@", method).replace("@key@", keys.get(0))
+                        .replace("@contextParameter@", contextParameter)
+                        .replace("@contextPrefix@", androidAssets ? contextArgument + ", " : ""));
             }
         });
         source.append("}\n");

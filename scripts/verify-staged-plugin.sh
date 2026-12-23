@@ -274,6 +274,7 @@ android {
 
 secureCredentials {
     android {
+        accessor 'dev.securecredentials.fixture.AndroidBuildValues'
         flavor('environment', 'demo') {
             resValue 'string', 'fixture_value', 'demo'
         }
@@ -290,6 +291,18 @@ secureCredentials {
     }
 }
 GRADLE
+    mkdir -p "$consumer/android-fixture/src/main/java/dev/securecredentials/fixture"
+    cat > "$consumer/android-fixture/src/main/java/dev/securecredentials/fixture/AssetConsumer.java" <<'JAVA'
+package dev.securecredentials.fixture;
+
+import android.content.Context;
+
+final class AssetConsumer {
+    String readAsset(Context context) {
+        return AndroidBuildValues.fixture(context);
+    }
+}
+JAVA
     cat > "$consumer/android-fixture/src/main/AndroidManifest.xml" <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" />
 XML
@@ -306,7 +319,7 @@ const char *scs_fixture(void) {
 }
 C
     if ! "$gradle_launcher" "${gradle_args[@]}" --no-build-cache \
-        :android-fixture:assembleDemoDebug :android-fixture:generateProdReleaseResValues \
+        :android-fixture:assembleDemoDebug :android-fixture:compileProdReleaseJavaWithJavac \
         > "$consumer/android.log" 2>&1; then
         grep -Fv -f <(printf '%s\n' "$SCS_TOKEN" "$SCS_FIXTURE_VALUE") "$consumer/android.log" >&2
         exit 1
@@ -323,6 +336,15 @@ apk, = (build / "outputs/apk/demo/debug").glob("*.apk")
 with ZipFile(apk) as archive:
     assert f"fixture={expected}" in archive.read("assets/secure-credentials.properties").decode().splitlines()
     assert expected.encode() in archive.read("lib/arm64-v8a/libscs_fixture.so")
+    assert any(b"Ldev/securecredentials/fixture/AndroidBuildValues;" in archive.read(name)
+               for name in archive.namelist() if name.startswith("classes") and name.endswith(".dex"))
+
+accessor = Path("dev/securecredentials/fixture/AndroidBuildValues.java")
+generated_sources = build / "generated/sources/secure-credentials"
+debug_accessor = (generated_sources / "demoDebug" / accessor).read_text()
+release_accessor = (generated_sources / "prodRelease" / accessor).read_text()
+assert debug_accessor == release_accessor
+assert expected not in debug_accessor
 
 build_config, = (build / "generated/source/buildConfig/demo/debug").rglob("BuildConfig.java")
 assert f'FIXTURE_VALUE = "{expected}"' in build_config.read_text()
@@ -332,6 +354,10 @@ assert 'name="fixture_value"' not in generated.read_text()
 PYTHON
     grep -Fq 'WARNING [:android-fixture:scsEmbedDemoDebugAssets]' "$consumer/android.log"
     grep -Fq 'WARNING [:android-fixture:scsEmbedDemoDebugNativeHeader]' "$consumer/android.log"
+    if grep -Fq ':android-fixture:scsEmbedProdReleaseAssets' "$consumer/android.log"; then
+        echo 'The unconfigured Android variant unexpectedly generated a credentials asset.' >&2
+        exit 1
+    fi
 fi
 
 if grep -Fq -f <(printf '%s\n' "$SCS_TOKEN" "$SCS_FIXTURE_VALUE") \

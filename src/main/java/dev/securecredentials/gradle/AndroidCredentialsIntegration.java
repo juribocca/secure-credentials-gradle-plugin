@@ -54,6 +54,9 @@ final class AndroidCredentialsIntegration {
         String suffix = Character.toUpperCase(name.charAt(0)) + name.substring(1);
         String buildType = (String) property(variant, "buildType");
         SecureCredentialsExtension.Destinations entries = rules.forVariant(name, buildType, flavors);
+        if (rules.accessorClass() != null) {
+            configureAccessor(project, rules, variant, name, suffix);
+        }
         if (!entries.fields.isEmpty() || !entries.strings.isEmpty()) {
             configureValues(project, variant, name, suffix, entries);
         }
@@ -73,6 +76,30 @@ final class AndroidCredentialsIntegration {
         if (!entries.headers.isEmpty()) {
             configureHeader(project, variant, name, suffix, entries.headers);
         }
+    }
+
+    private static void configureAccessor(Project project, SecureCredentialsExtension.Android rules,
+            Object variant, String name, String suffix) {
+        var directory = project.getLayout().getBuildDirectory()
+                .dir("generated/sources/secure-credentials/" + name);
+        var keys = rules.assetKeys();
+        String className = rules.accessorClass();
+        var generator = project.getTasks().register("scsGenerate" + suffix + "CredentialsAccessor",
+                GenerateCredentialsAccessor.class, task -> {
+                    task.setGroup(SecureCredentialsPlugin.TASK_GROUP);
+                    task.setDescription("Generates a Java accessor for confidential assets in " + name + ".");
+                    task.getClassName().set(className);
+                    task.getKeys().set(keys);
+                    task.getAndroidAssets().set(true);
+                    task.getOutputDirectory().set(directory);
+                });
+        Object java = property(property(variant, "sources"), "java");
+        if (java == null) {
+            throw new GradleException("The Android variant does not support generated Java sources.");
+        }
+        Function1<GenerateCredentialsAccessor, DirectoryProperty> outputDirectory =
+                GenerateCredentialsAccessor::getOutputDirectory;
+        call(java, "addGeneratedSourceDirectory", generator, outputDirectory);
     }
 
     @SuppressWarnings("unchecked")
